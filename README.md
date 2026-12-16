@@ -98,7 +98,7 @@ known payees in the extension's Options. The model, `sriram1983007/SRA-RiskGate-
 | Notebook | Base | Data | Time (T4) | Output |
 |---|---|---|---|---|
 | `train_4b_v3.ipynb` | SRA-RiskGate-4B (v2) | 3,000 explainer + 3,000 tool traces + 1,500 v2 replay, QLoRA | about 4–8 h (≈11M tokens) | private `sriram1983007/SRA-RiskGate-4B-v3-staging`, then promoted (below) |
-| `train_1p7b_browser.ipynb` | Qwen3-1.7B | 6,000 explainer + 3,000 v2 payment replay, LoRA r=32 | about 1–2 h (≈8M tokens), plus about 20 min export | `sriram1983007/SRA-RiskGate-1.7B` and `-ONNX` |
+| `train_1p7b_browser.ipynb` | Qwen3-1.7B | 3,000 explainer + 1,000 v2 payment replay, LoRA r=32, max 2,048 tokens | about 2–3 h (progress lines show the ETA), plus about 30 min export | `sriram1983007/SRA-RiskGate-1.7B` and `-ONNX` |
 
 Each notebook measures the base model first, trains, evaluates on held-out cases and uploads the reports to the
 model repo's `eval/`. Loss covers assistant turns only. `tests/test_training_format.py` checks the prompt/turn

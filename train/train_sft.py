@@ -136,6 +136,7 @@ def main() -> None:
     ap.add_argument("--batch", type=int, default=1)
     ap.add_argument("--grad-accum", type=int, default=16)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--save-steps", type=int, default=200)
     ap.add_argument("--dry-run", action="store_true", help="tokenize and report, do not train")
     a = ap.parse_args()
 
@@ -184,10 +185,26 @@ def main() -> None:
     args = TrainingArguments(
         output_dir=a.out, num_train_epochs=a.epochs, learning_rate=a.lr, lr_scheduler_type="cosine",
         warmup_ratio=0.03, per_device_train_batch_size=a.batch, gradient_accumulation_steps=a.grad_accum,
-        logging_steps=10, save_steps=200, save_total_limit=2, bf16=bf16, fp16=not bf16,
+        logging_steps=10, save_steps=a.save_steps, save_total_limit=2, bf16=bf16, fp16=not bf16,
+        disable_tqdm=True,
         gradient_checkpointing=True, report_to="none", seed=a.seed, group_by_length=True,
         optim="paged_adamw_8bit" if a.qlora else "adamw_torch")
-    Trainer(model=model, args=args, train_dataset=ds,
+    import time
+    from transformers import TrainerCallback
+
+    class Progress(TrainerCallback):
+        """One flushed line per logging step: step/total, elapsed, ETA, loss (readable in Kaggle's log)."""
+        t0 = time.time()
+
+        def on_log(self, args, state, control, logs=None, **kw):
+            done, total = state.global_step, max(state.max_steps, 1)
+            el = time.time() - self.t0
+            eta = el / max(done, 1) * (total - done)
+            print(f"[train] step {done}/{total} | {el / 3600:.2f} h elapsed | ETA {eta / 3600:.2f} h | "
+                  f"loss {logs.get('loss', '-') if logs else '-'}", flush=True)
+
+    print(f"[train] {len(ds)} examples, {n_tok:,} tokens, GPUs visible: {torch.cuda.device_count()}", flush=True)
+    Trainer(model=model, args=args, train_dataset=ds, callbacks=[Progress()],
             data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100)).train(
         resume_from_checkpoint=any(d.startswith("checkpoint-") for d in os.listdir(a.out)) or None)
     adapter = os.path.join(a.out, "adapter")

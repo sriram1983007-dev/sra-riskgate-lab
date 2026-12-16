@@ -28,7 +28,9 @@ SETUP = [
 def bash(src: str) -> str:
     """A cell of `!` commands as a %%bash cell with `set -e`, so a failure stops Run All (a `!` line does not)."""
     lines = [l[1:] if l.startswith("!") else l for l in src.split("\n")]
-    return "%%bash\nset -euo pipefail\n" + "\n".join(lines)
+    # unbuffered Python, so progress reaches Kaggle's log while the step runs (a pipe is block-buffered);
+    # one GPU, so the Trainer does not wrap the model in DataParallel (slower with gradient checkpointing)
+    return ("%%bash\nset -euo pipefail\nexport PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0\n" + "\n".join(lines))
 
 
 def cell(kind: str, src: str) -> dict:
@@ -90,13 +92,13 @@ NB_TINY = SETUP + [
              "--out base_tiny_preds.jsonl\n"
              "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions base_tiny_preds.jsonl "
              "--out base_tiny_report.json"),
-    ("md", "## 2. Fine-tune the browser model: explainer + payment gating replay (LoRA, about 1-2 hours)"),
-    ("sh", "!python train/train_sft.py --base Qwen/Qwen3-1.7B --max-len 3072 --lora-r 32 --lr 2e-4 \\\n"
-             "    --data data/explainer/sft/train.jsonl:6000 --replay-v2 3000 --replay-kind payment \\\n"
+    ("md", "## 2. Fine-tune the browser model: explainer + payment gating replay (LoRA, about 2-3 hours; progress lines show the ETA)"),
+    ("sh", "!python train/train_sft.py --base Qwen/Qwen3-1.7B --max-len 2048 --lora-r 32 --lr 2e-4 \\\n"
+             "    --data data/explainer/sft/train.jsonl:3000 --replay-v2 1000 --replay-kind payment --save-steps 100 \\\n"
              "    --out /kaggle/working/tiny --push sriram1983007/SRA-RiskGate-1.7B"),
     ("md", "## 3. Evaluate"),
     ("sh", "!python -m lab.generate --model /kaggle/working/tiny/merged --cases data/explainer/cases/test.jsonl "
-             "--limit 500 --out tiny_preds.jsonl\n"
+             "--limit 300 --out tiny_preds.jsonl\n"
              "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions tiny_preds.jsonl "
              "--out tiny_report.json"),
     ("code", "from huggingface_hub import HfApi\napi = HfApi()\n"
