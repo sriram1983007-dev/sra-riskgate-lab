@@ -91,7 +91,7 @@ NB_TINY = SETUP + [
              "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
              "                    repo_id='sriram1983007/SRA-RiskGate-1.7B', commit_message='Evaluation results')"),
     ("md", "## 4. Export for the browser (ONNX, 4-bit weights), about 20 minutes"),
-    ("code", "%%capture\n!pip install -q \"optimum[onnxruntime]>=1.24\" \"onnx>=1.17\" \"onnxruntime>=1.20\""),
+    ("code", "%%capture\n!pip install -q optimum-onnx \"onnx>=1.17\" \"onnxruntime>=1.20\""),
     ("code", "!python export/export_onnx.py --model /kaggle/working/tiny/merged --out /kaggle/working/onnx \\\n"
              "    --push sriram1983007/SRA-RiskGate-1.7B-ONNX"),
 ]
