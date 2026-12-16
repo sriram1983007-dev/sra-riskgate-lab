@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; --ok: #1a7f37; --hold: #9a6700; --bad: #cf222e; font: 14px/1.45 system-ui, sans-serif; }
+body { margin: 0; display: flex; flex-direction: column; min-height: 100vh; }
+header { padding: 14px 18px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.brand { font-weight: 700; letter-spacing: .02em; }
+.sub { opacity: .7; font-size: 12px; word-break: break-all; }
+main { padding: 12px 18px; flex: 1; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .65; margin: 16px 0 4px; }
+.verdict { font-size: 18px; font-weight: 700; padding: 10px 12px; border-radius: 8px; }
+.verdict.approve { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.verdict.hold { color: var(--hold); background: color-mix(in srgb, var(--hold) 12%, transparent); }
+.verdict.reject { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.model { font-size: 15px; white-space: pre-wrap; min-height: 2.9em; }
+.why, .status, .flags { opacity: .75; font-size: 12px; }
+footer { display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: transparent; font: inherit; cursor: pointer; }
+button.primary { background: var(--bad); color: white; border-color: var(--bad); font-weight: 600; }
+button:disabled { opacity: .4; cursor: not-allowed; }

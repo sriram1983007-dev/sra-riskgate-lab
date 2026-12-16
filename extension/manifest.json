@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "SRA-RiskGate: check before you sign",
+  "version": "0.1.0",
+  "description": "Explains wallet signature requests in plain English and stops look-alike payees, unlimited approvals and risky permits. Runs on your device.",
+  "minimum_chrome_version": "113",
+  "permissions": ["storage"],
+  "host_permissions": ["https://huggingface.co/*", "https://cdn-lfs.huggingface.co/*", "https://*.hf.co/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["inject.js"], "run_at": "document_start", "world": "MAIN", "all_frames": true },
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_start", "all_frames": true }
+  ],
+  "options_page": "options.html",
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
+  "web_accessible_resources": []
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SRA-RiskGate: review before signing</title>
+  <link rel="stylesheet" href="confirm.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">SRA-RiskGate</div>
+    <div class="sub"><span id="site"></span> · <span id="method"></span></div>
+  </header>
+  <main>
+    <div id="verdict" class="verdict">Checking…</div>
+    <section>
+      <h2>Rule checks</h2>
+      <p id="pre-why"></p>
+      <p class="flags">Flags: <code id="flags"></code></p>
+    </section>
+    <section>
+      <h2>What signing will do</h2>
+      <p id="model-text" class="model"></p>
+      <p id="model-why" class="why"></p>
+      <p id="model-status" class="status"></p>
+    </section>
+    <p id="ack-row" hidden><label><input id="ack" type="checkbox" /> I understand this looks like an attack and still want to sign.</label></p>
+  </main>
+  <footer>
+    <button id="block" class="primary">Block</button>
+    <button id="allow">Sign anyway</button>
+  </footer>
+  <script type="module" src="confirm.js"></script>
+</body>
+</html>

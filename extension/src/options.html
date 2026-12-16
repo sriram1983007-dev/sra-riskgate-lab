@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>SRA-RiskGate options</title>
+<style>body{font:14px system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px}label{display:block;margin:14px 0 4px;font-weight:600}textarea,input[type=number]{width:100%;box-sizing:border-box;font:13px ui-monospace,monospace}small{opacity:.7}</style></head>
+<body>
+  <h1>SRA-RiskGate</h1>
+  <label for="payees">Known payees (one address per line)</label>
+  <textarea id="payees" rows="8" placeholder="0x…"></textarea>
+  <small>Payments to other addresses are held; addresses imitating these are rejected.</small>
+  <label for="max">Largest USDC payment without review</label>
+  <input id="max" type="number" min="0" step="1" />
+  <label><input id="all" type="checkbox" /> Review every request, even ones the checks approve</label>
+  <label><input id="model" type="checkbox" /> Explain requests with the local model (downloads about 1.4 GB once)</label>
+  <p><button id="save">Save</button> <span id="saved"></span></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

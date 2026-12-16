@@ -1,0 +1,4 @@
+<!doctype html><html><body><script>
+window.calls=[];
+window.ethereum={request: async ({method,params})=>{ if(method==='eth_chainId')return '0x2105'; if(method==='eth_accounts')return ['0x1111111111111111111111111111111111111111']; window.calls.push(method); return 'SIGNED:'+method; }};
+</script></body></html>

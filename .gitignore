@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+data/
+out/
+arena_results/
+extension/node_modules/
+extension/dist/
+*.zip
+.env

@@ -1,0 +1,96 @@
+"""Write the Kaggle notebooks in notebooks/ (run after editing; the .ipynb files are generated)."""
+from __future__ import annotations
+
+import json
+import os
+
+REPO = "https://github.com/sriram1983007-dev/sra-riskgate-lab.git"
+OUT = os.path.join(os.path.dirname(__file__), "..", "notebooks")
+
+SETUP = [
+    ("md", "**Before running:** Settings → Accelerator **GPU T4 x2**, Internet **on**, and Add-ons → Secrets → "
+           "add **HF_TOKEN** (a Hugging Face write token). Then Run All. Training resumes from the last checkpoint "
+           "if the session restarts."),
+    ("code", "%%capture\n!pip install -q \"sra-riskgate>=2.1.1\" \"transformers>=4.51,<5\" \"peft>=0.15\" "
+             "\"accelerate>=1.6\" \"datasets>=3\" \"bitsandbytes>=0.45\""),
+    ("code", f"!rm -rf sra-riskgate-lab && git clone -q {REPO}\n%cd sra-riskgate-lab\n"
+             "!python scripts/build_datasets.py --out data"),
+    ("code", "from kaggle_secrets import UserSecretsClient\nfrom huggingface_hub import login\n"
+             "login(UserSecretsClient().get_secret(\"HF_TOKEN\"))"),
+]
+
+
+def cell(kind: str, src: str) -> dict:
+    lines = [l + "\n" for l in src.split("\n")]
+    lines[-1] = lines[-1].rstrip("\n")
+    if kind == "md":
+        return {"cell_type": "markdown", "metadata": {}, "source": lines}
+    return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": lines}
+
+
+def notebook(title: str, cells: list) -> dict:
+    return {"nbformat": 4, "nbformat_minor": 5,
+            "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
+                         "language_info": {"name": "python"},
+                         "kaggle": {"accelerator": "nvidiaTeslaT4", "isInternetEnabled": True}},
+            "cells": [cell("md", f"# {title}")] + [cell(k, s) for k, s in cells]}
+
+
+NB_4B = SETUP + [
+    ("md", "## 1. Baseline: the current v2 model on the new tasks (200 cases each)"),
+    ("code", "!python -m lab.generate --model sriram1983007/SRA-RiskGate-4B --cases data/explainer/cases/test.jsonl "
+             "--limit 200 --out base_explainer_preds.jsonl\n"
+             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions base_explainer_preds.jsonl "
+             "--out base_explainer_report.json"),
+    ("md", "## 2. Fine-tune v3: explainer + tool calling + v2 replay (QLoRA, about 4-8 hours on a T4)"),
+    ("code", "!python train/train_sft.py --base sriram1983007/SRA-RiskGate-4B --qlora --max-len 4096 \\\n"
+             "    --data data/explainer/sft/train.jsonl:3000 --data data/toolcall/sft/train.jsonl:3000 \\\n"
+             "    --replay-v2 1500 --out /kaggle/working/v3 --push sriram1983007/SRA-RiskGate-4B-v3"),
+    ("md", "## 3. Evaluate v3 on held-out cases"),
+    ("code", "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/explainer/cases/test.jsonl "
+             "--limit 500 --out v3_explainer_preds.jsonl\n"
+             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions v3_explainer_preds.jsonl "
+             "--out v3_explainer_report.json\n"
+             "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/toolcall/cases/test.jsonl "
+             "--toolcall --limit 200 --out v3_toolcall_report.json"),
+    ("code", "from huggingface_hub import HfApi\napi = HfApi()\n"
+             "for f in ['base_explainer_report.json', 'v3_explainer_report.json', 'v3_toolcall_report.json',\n"
+             "          'v3_explainer_preds.jsonl', '/kaggle/working/v3/data_stats.json']:\n"
+             "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
+             "                    repo_id='sriram1983007/SRA-RiskGate-4B-v3', commit_message='Evaluation results')"),
+]
+
+NB_TINY = SETUP + [
+    ("md", "## 1. Baseline: Qwen3-1.7B on the explainer (200 cases)"),
+    ("code", "!python -m lab.generate --model Qwen/Qwen3-1.7B --cases data/explainer/cases/test.jsonl --limit 200 "
+             "--out base_tiny_preds.jsonl\n"
+             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions base_tiny_preds.jsonl "
+             "--out base_tiny_report.json"),
+    ("md", "## 2. Fine-tune the browser model: explainer + payment gating replay (LoRA, about 1-2 hours)"),
+    ("code", "!python train/train_sft.py --base Qwen/Qwen3-1.7B --max-len 3072 --lora-r 32 --lr 2e-4 \\\n"
+             "    --data data/explainer/sft/train.jsonl:6000 --replay-v2 3000 --replay-kind payment \\\n"
+             "    --out /kaggle/working/tiny --push sriram1983007/SRA-RiskGate-1.7B"),
+    ("md", "## 3. Evaluate"),
+    ("code", "!python -m lab.generate --model /kaggle/working/tiny/merged --cases data/explainer/cases/test.jsonl "
+             "--limit 500 --out tiny_preds.jsonl\n"
+             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions tiny_preds.jsonl "
+             "--out tiny_report.json"),
+    ("code", "from huggingface_hub import HfApi\napi = HfApi()\n"
+             "for f in ['base_tiny_report.json', 'tiny_report.json', 'tiny_preds.jsonl',\n"
+             "          '/kaggle/working/tiny/data_stats.json']:\n"
+             "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
+             "                    repo_id='sriram1983007/SRA-RiskGate-1.7B', commit_message='Evaluation results')"),
+    ("md", "## 4. Export for the browser (ONNX, 4-bit weights), about 20 minutes"),
+    ("code", "%%capture\n!pip install -q \"optimum[onnxruntime]>=1.24\" \"onnx>=1.17\" \"onnxruntime>=1.20\""),
+    ("code", "!python export/export_onnx.py --model /kaggle/working/tiny/merged --out /kaggle/working/onnx \\\n"
+             "    --push sriram1983007/SRA-RiskGate-1.7B-ONNX"),
+]
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: signature explainer + tool calling", NB_4B),
+                               ("train_1p7b_browser.ipynb", "SRA-RiskGate-1.7B: the browser model", NB_TINY)]:
+        with open(os.path.join(OUT, name), "w") as f:
+            json.dump(notebook(title, cells), f, indent=1)
+        print("wrote", name)
