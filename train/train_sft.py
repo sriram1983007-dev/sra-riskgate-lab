@@ -127,6 +127,7 @@ def main() -> None:
     ap.add_argument("--replay-kind", choices=["all", "payment"], default="all")
     ap.add_argument("--out", required=True)
     ap.add_argument("--push", help="Hub repo for the merged model")
+    ap.add_argument("--private", action="store_true", help="create the pushed repos as private (staging)")
     ap.add_argument("--qlora", action="store_true", help="4-bit base (needed for 4B on a 16 GB T4)")
     ap.add_argument("--lora-r", type=int, default=16)
     ap.add_argument("--epochs", type=float, default=1.0)
@@ -201,7 +202,7 @@ def main() -> None:
     base = AutoModelForCausalLM.from_pretrained(a.base, torch_dtype=torch.float16, device_map={"": "cpu"})
     merged = PeftModel.from_pretrained(base, adapter).merge_and_unload()
     merged_dir = os.path.join(a.out, "merged")
-    merged.save_pretrained(merged_dir, safe_serialization=True)
+    merged.save_pretrained(merged_dir, safe_serialization=True, max_shard_size="20GB")  # one file
     tok.save_pretrained(merged_dir)
     with open(os.path.join(merged_dir, "README.md"), "w") as f:
         f.write(model_card(a, stats, n_tok))
@@ -209,9 +210,9 @@ def main() -> None:
     if a.push:
         from huggingface_hub import HfApi
         api = HfApi()
-        api.create_repo(a.push, exist_ok=True)
+        api.create_repo(a.push, exist_ok=True, private=a.private)
         api.upload_folder(folder_path=merged_dir, repo_id=a.push, commit_message="Merged LoRA fine-tune")
-        api.create_repo(a.push + "-LoRA", exist_ok=True)
+        api.create_repo(a.push + "-LoRA", exist_ok=True, private=a.private)
         api.upload_folder(folder_path=adapter, repo_id=a.push + "-LoRA", commit_message="LoRA adapter")
         print("pushed:", f"https://huggingface.co/{a.push}")
 

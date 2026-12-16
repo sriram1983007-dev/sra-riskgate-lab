@@ -36,28 +36,38 @@ def notebook(title: str, cells: list) -> dict:
             "cells": [cell("md", f"# {title}")] + [cell(k, s) for k, s in cells]}
 
 
+STAGING = "sriram1983007/SRA-RiskGate-4B-v3-staging"
+
 NB_4B = SETUP + [
-    ("md", "## 1. Baseline: the current v2 model on the new tasks (200 cases each)"),
-    ("code", "!python -m lab.generate --model sriram1983007/SRA-RiskGate-4B --cases data/explainer/cases/test.jsonl "
+    ("md", "v3 is trained into a **private staging repo**. Nothing changes for users of SRA-RiskGate-4B until "
+           "`scripts/promote_v3.py` checks the reports below and promotes it (tagging the current model `v2`)."),
+    ("md", "## 1. Baselines: v2 on its own tasks, and on the new explainer task"),
+    ("code", "!python -m lab.eval_v2 --model sriram1983007/SRA-RiskGate-4B --payments 400 --disputes 200 "
+             "--out v2_on_v2_report.json\n"
+             "!python -m lab.generate --model sriram1983007/SRA-RiskGate-4B --cases data/explainer/cases/test.jsonl "
              "--limit 200 --out base_explainer_preds.jsonl\n"
              "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions base_explainer_preds.jsonl "
              "--out base_explainer_report.json"),
     ("md", "## 2. Fine-tune v3: explainer + tool calling + v2 replay (QLoRA, about 4-8 hours on a T4)"),
     ("code", "!python train/train_sft.py --base sriram1983007/SRA-RiskGate-4B --qlora --max-len 4096 \\\n"
              "    --data data/explainer/sft/train.jsonl:3000 --data data/toolcall/sft/train.jsonl:3000 \\\n"
-             "    --replay-v2 1500 --out /kaggle/working/v3 --push sriram1983007/SRA-RiskGate-4B-v3"),
-    ("md", "## 3. Evaluate v3 on held-out cases"),
-    ("code", "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/explainer/cases/test.jsonl "
+             f"    --replay-v2 1500 --out /kaggle/working/v3 --push {STAGING} --private"),
+    ("md", "## 3. Evaluate v3: new tasks, and no regression on v2's tasks"),
+    ("code", "!python -m lab.eval_v2 --model /kaggle/working/v3/merged --payments 400 --disputes 200 "
+             "--out v3_on_v2_report.json\n"
+             "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/explainer/cases/test.jsonl "
              "--limit 500 --out v3_explainer_preds.jsonl\n"
              "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions v3_explainer_preds.jsonl "
              "--out v3_explainer_report.json\n"
              "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/toolcall/cases/test.jsonl "
              "--toolcall --limit 200 --out v3_toolcall_report.json"),
     ("code", "from huggingface_hub import HfApi\napi = HfApi()\n"
-             "for f in ['base_explainer_report.json', 'v3_explainer_report.json', 'v3_toolcall_report.json',\n"
-             "          'v3_explainer_preds.jsonl', '/kaggle/working/v3/data_stats.json']:\n"
+             "for f in ['v2_on_v2_report.json', 'v3_on_v2_report.json', 'base_explainer_report.json',\n"
+             "          'v3_explainer_report.json', 'v3_toolcall_report.json', 'v3_explainer_preds.jsonl',\n"
+             "          '/kaggle/working/v3/data_stats.json']:\n"
              "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
-             "                    repo_id='sriram1983007/SRA-RiskGate-4B-v3', commit_message='Evaluation results')"),
+             f"                    repo_id='{STAGING}', commit_message='Evaluation results')\n"
+             "!python scripts/promote_v3.py   # dry run: prints whether v3 passes the gates"),
 ]
 
 NB_TINY = SETUP + [

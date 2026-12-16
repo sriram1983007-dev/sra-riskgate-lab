@@ -97,12 +97,25 @@ known payees in the extension's Options. The model, `sriram1983007/SRA-RiskGate-
 
 | Notebook | Base | Data | Time (T4) | Output |
 |---|---|---|---|---|
-| `train_4b_v3.ipynb` | SRA-RiskGate-4B (v2) | 3,000 explainer + 3,000 tool traces + 1,500 v2 replay, QLoRA | about 4–8 h (≈11M tokens) | `sriram1983007/SRA-RiskGate-4B-v3` |
+| `train_4b_v3.ipynb` | SRA-RiskGate-4B (v2) | 3,000 explainer + 3,000 tool traces + 1,500 v2 replay, QLoRA | about 4–8 h (≈11M tokens) | private `sriram1983007/SRA-RiskGate-4B-v3-staging`, then promoted (below) |
 | `train_1p7b_browser.ipynb` | Qwen3-1.7B | 6,000 explainer + 3,000 v2 payment replay, LoRA r=32 | about 1–2 h (≈8M tokens), plus about 20 min export | `sriram1983007/SRA-RiskGate-1.7B` and `-ONNX` |
 
 Each notebook measures the base model first, trains, evaluates on held-out cases and uploads the reports to the
 model repo's `eval/`. Loss covers assistant turns only. `tests/test_training_format.py` checks the prompt/turn
 boundary against both chat templates. The times are estimates.
+
+### Promoting 4B v3 into the main repo
+
+v3 is not a new model repo: once it passes, it becomes the next version of `sriram1983007/SRA-RiskGate-4B`, so
+downloads, likes and links stay in one place. The notebook trains into a private staging repo and runs the v2 test
+split on both models (`lab/eval_v2.py`). Then `python scripts/promote_v3.py` checks the gates:
+- no drop in v2 payment accuracy (more than 1 point) or dispute accuracy (more than 2 points), and no more unsafe
+  approvals than v2;
+- explainer: at most 0.5% unsafe approvals and at least 95% correct decisions;
+- tool calling: the model never approved against a check, and it called the right check at least 90% of the time.
+
+With `--yes` it tags the current main as `v2`, so `revision="v2"` keeps working like `revision="v1"`. It then
+replaces only the model files and adds v3's reports under `eval/v3/`. The model card is left for a reviewed edit.
 
 ## 4. RiskGate Arena (`arena/`, a Gradio Space)
 
