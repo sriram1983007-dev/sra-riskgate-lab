@@ -120,8 +120,15 @@ def summarize(rows: List[dict]) -> Dict[str, Any]:
     }
 
 
-def evaluate(cases: Iterable[dict], predictions: Dict[str, Any]) -> Dict[str, Any]:
-    return summarize([score_one(c, predictions.get(c["id"])) for c in cases])
+def evaluate(cases: Iterable[dict], predictions: Dict[str, Any], only_predicted: bool = True) -> Dict[str, Any]:
+    """Score the cases that have a prediction (a --limit run predicts only the first N); with
+    only_predicted=False, a missing prediction counts as an unreadable answer."""
+    cases = list(cases)
+    scored = [c for c in cases if c["id"] in predictions] if only_predicted else cases
+    rep = summarize([score_one(c, predictions.get(c["id"])) for c in scored])
+    rep["cases_without_prediction"] = len(cases) - len(scored) if only_predicted else \
+        sum(1 for c in cases if c["id"] not in predictions)
+    return rep
 
 
 def _jsonl(path: str) -> List[dict]:
