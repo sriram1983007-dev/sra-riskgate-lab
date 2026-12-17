@@ -48,7 +48,12 @@ const model = await AutoModelForCausalLM.from_pretrained("{repo}", {{ device: "w
 def export_fp32(model: str, out_dir: str) -> str:
     from optimum.exporters.onnx import main_export
     raw = os.path.join(out_dir, "_fp32")
-    main_export(model, output=raw, task="text-generation-with-past", opset=17, device="cpu", do_validation=False)
+    # opset 18 is the minimum optimum recommends for Qwen3. no_post_process: the post-processing step that
+    # de-duplicates the tied embedding / lm_head weights re-serialises the whole fp32 graph as one protobuf, which
+    # fails above 2 GB ("Failed to serialize proto"). Skipping it keeps both copies of that weight; the 4-bit
+    # quantisation below shrinks the lm_head copy.
+    main_export(model, output=raw, task="text-generation-with-past", opset=18, device="cpu", do_validation=False,
+                no_post_process=True)
     return raw
 
 
