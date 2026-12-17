@@ -306,6 +306,9 @@ def _case(rng: random.Random, cat: str, i: int) -> Dict[str, Any]:
               "amount": facts["amount"], "decision": decision, "flags": flags, "why": why}
     context = {"chain_id": chain, "wallet": wallet, "now_unix": NOW, "max_amount_usdc": limit,
                "known_payees" if chain != 295 else "known_pages": known}
+    if hedera.get("hedera_page_owner"):
+        # the registry owner of the page, as the runtime resolves it; without it the model can only guess
+        context["page_owner"] = hedera["hedera_page_owner"]
     unlimited = ("unlimited" in facts["amount"] or facts["action"] == "delegation" or "hidden" in facts)
     return {"id": f"{cat}-{i:05d}", "category": cat, "context": context, "intent": intent, "request": request,
             "decoded": _decoded(request, chain), "untrusted": text, "answer": answer,

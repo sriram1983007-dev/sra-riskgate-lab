@@ -43,11 +43,11 @@ def cell(kind: str, src: str) -> dict:
     return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": lines}
 
 
-def notebook(title: str, cells: list) -> dict:
+def notebook(title: str, cells: list, accelerator: str = "nvidiaTeslaT4") -> dict:
     return {"nbformat": 4, "nbformat_minor": 5,
             "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
                          "language_info": {"name": "python"},
-                         "kaggle": {"accelerator": "nvidiaTeslaT4", "isInternetEnabled": True}},
+                         "kaggle": {"accelerator": accelerator, "isInternetEnabled": True}},
             "cells": [cell("md", f"# {title}")] + [cell(k, s) for k, s in cells]}
 
 
@@ -108,16 +108,35 @@ NB_TINY = SETUP + [
              "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
              "                    repo_id='sriram1983007/SRA-RiskGate-1.7B', commit_message='Evaluation results')"),
     ("md", "## 4. Export for the browser (ONNX, 4-bit weights), about 20 minutes"),
-    ("code", "%%capture\n!pip install -q optimum-onnx \"onnx>=1.17\" \"onnxruntime>=1.20\""),
+    ("code", "%%capture\n!pip install -q optimum-onnx \"onnx>=1.17\" \"onnxruntime>=1.20\"\n"
+             "# optimum-onnx imports diffusers when present; Kaggle's diffusers breaks on the newer huggingface_hub\n"
+             "!pip uninstall -y -q diffusers"),
     ("sh", "!python export/export_onnx.py --model /kaggle/working/tiny/merged --out /kaggle/working/onnx \\\n"
              "    --push sriram1983007/SRA-RiskGate-1.7B-ONNX"),
+]
+
+
+NB_EXPORT = [
+    ("md", "**Before running:** Settings → Accelerator **None** (CPU is enough; no GPU quota used), Internet **on**, "
+           "Add-ons → Secrets → **HF_TOKEN** ticked. Then Save Version → Save & Run All (about 30-60 minutes)."),
+    ("code", "%%capture\n!pip install -q \"sra-riskgate>=2.1.1\" \"transformers>=4.51,<5\" optimum-onnx "
+             "\"onnx>=1.17\" \"onnxruntime>=1.20\"\n"
+             "# optimum-onnx imports diffusers when present; Kaggle's diffusers breaks on the newer huggingface_hub\n"
+             "!pip uninstall -y -q diffusers torchao"),
+    ("code", f"!rm -rf sra-riskgate-lab && git clone -q {REPO}\n%cd sra-riskgate-lab"),
+    ("code", "from kaggle_secrets import UserSecretsClient\nfrom huggingface_hub import login\n"
+             "login(UserSecretsClient().get_secret(\"HF_TOKEN\"))"),
+    ("sh", "!python export/export_onnx.py --model sriram1983007/SRA-RiskGate-1.7B --out /kaggle/working/onnx \\\n"
+           "    --push sriram1983007/SRA-RiskGate-1.7B-ONNX"),
 ]
 
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: signature explainer + tool calling", NB_4B),
-                               ("train_1p7b_browser.ipynb", "SRA-RiskGate-1.7B: the browser model", NB_TINY)]:
+                               ("train_1p7b_browser.ipynb", "SRA-RiskGate-1.7B: the browser model", NB_TINY),
+                               ("export_1p7b_onnx.ipynb", "SRA-RiskGate-1.7B: ONNX export for the browser (CPU)",
+                                NB_EXPORT)]:
         with open(os.path.join(OUT, name), "w") as f:
-            json.dump(notebook(title, cells), f, indent=1)
+            json.dump(notebook(title, cells, "none" if name.startswith("export") else "nvidiaTeslaT4"), f, indent=1)
         print("wrote", name)
