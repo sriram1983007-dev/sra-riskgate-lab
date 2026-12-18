@@ -112,7 +112,7 @@ NB_EXPORT = [
     ("md", "**Before running:** Settings → Accelerator **None** (CPU is enough; no GPU quota used), Internet **on**, "
            "Add-ons → Secrets → **HF_TOKEN** ticked. Then Save Version → Save & Run All (about 30-60 minutes)."),
     ("code", "%%capture\n!pip install -q \"sra-riskgate>=2.1.1\" \"transformers>=4.51,<5\" optimum-onnx "
-             "\"onnx>=1.17\" \"onnxruntime>=1.20\"\n"
+             "\"onnx>=1.17\" \"onnxruntime>=1.20\" onnx-ir\n"
              "# optimum-onnx imports diffusers when present; Kaggle's diffusers breaks on the newer huggingface_hub\n"
              "!pip uninstall -y -q diffusers torchao"),
     ("code", f"!rm -rf sra-riskgate-lab && git clone -q {REPO}\n%cd sra-riskgate-lab"),

@@ -5,10 +5,11 @@
 Writes the layout transformers.js loads (the same as onnx-community/Qwen3-1.7B-ONNX):
     config.json, generation_config.json, tokenizer files, chat_template.jinja
     onnx/model_q4.onnx       4-bit weights (MatMulNBits, block 32), fp32 activations: works everywhere
-    onnx/model_q4f16.onnx    4-bit weights, fp16 activations: smaller and faster on WebGPU (if conversion works)
+    onnx/model_q4f16.onnx    4-bit weights, fp16 activations and fp16 KV cache, as transformers.js expects for
+                             q4f16: smaller and faster on WebGPU (if conversion works)
 
 Then a CPU smoke test runs one explainer prompt through onnxruntime and checks the answer parses.
-Needs: pip install optimum-onnx onnx onnxruntime  (the ONNX exporter moved out of optimum into optimum-onnx;
+Needs: pip install optimum-onnx onnx onnxruntime onnx-ir (onnxruntime's 4-bit quantizer imports onnx_ir)  (the ONNX exporter moved out of optimum into optimum-onnx;
 older environments have it as optimum.exporters.onnx inside optimum<2).
 """
 from __future__ import annotations
@@ -76,7 +77,7 @@ def to_fp16(src_onnx: str, dst_onnx: str) -> None:
     import onnx
     from onnxruntime.transformers.float16 import convert_float_to_float16
     m = onnx.load(src_onnx, load_external_data=True)
-    m16 = convert_float_to_float16(m, keep_io_types=True, disable_shape_infer=True,
+    m16 = convert_float_to_float16(m, keep_io_types=False, disable_shape_infer=True,
                                    op_block_list=["SimplifiedLayerNormalization", "SkipSimplifiedLayerNormalization",
                                                   "RotaryEmbedding", "MultiHeadAttention"])
     onnx.save_model(m16, dst_onnx, save_as_external_data=True, all_tensors_to_one_file=True,
@@ -95,6 +96,7 @@ def smoke_test(out_dir: str, onnx_name: str) -> None:
     text = tok.apply_chat_template(to_messages(case, with_answer=False), tokenize=False, add_generation_prompt=True,
                                    enable_thinking=False)
     enc = tok(text, return_tensors="pt", add_special_tokens=False)
+    enc = {k: enc[k] for k in ("input_ids", "attention_mask")}
     out = model.generate(**enc, max_new_tokens=400, do_sample=False)
     ans = parse_answer(tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True))
     print("smoke test", onnx_name, "->", ans and ans.get("decision"), "(truth:", case["answer"]["decision"] + ")")
