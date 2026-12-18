@@ -54,6 +54,8 @@ def build(out: str) -> dict:
             f"explainer/cases/{split}.jsonl": cases,
             f"explainer/sft/{split}.jsonl": ({"id": c["id"], "category": c["category"],
                                               "messages": to_messages(c)} for c in cases),
+            f"explainer_checks/sft/{split}.jsonl": ({"id": c["id"], "category": c["category"],
+                                                     "messages": to_messages(c, with_checks=True)} for c in cases),
             f"toolcall/cases/{split}.jsonl": cases,
             f"toolcall/sft/{split}.jsonl": ({k: v for k, v in make_trace(c).items()
                                              if k in ("id", "category", "messages", "tools")} for c in cases),

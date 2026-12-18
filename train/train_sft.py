@@ -133,8 +133,12 @@ def main() -> None:
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--max-len", type=int, default=4096)
-    ap.add_argument("--batch", type=int, default=1)
-    ap.add_argument("--grad-accum", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=4)
+    ap.add_argument("--time-budget-hours", type=float, default=0,
+                    help="stop training after this many hours (constant LR after warmup), so a Kaggle session "
+                         "always has time left to merge, evaluate and upload; 0 = no limit")
+    ap.add_argument("--tag-previous", help="before pushing, tag the repo's current main with this name (e.g. v1)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--save-steps", type=int, default=200)
     ap.add_argument("--dry-run", action="store_true", help="tokenize and report, do not train")
@@ -163,7 +167,7 @@ def main() -> None:
     bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     dtype = torch.bfloat16 if bf16 else torch.float16
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    kw: Dict[str, Any] = {"torch_dtype": dtype, "device_map": {"": 0}}
+    kw: Dict[str, Any] = {"dtype": dtype, "device_map": {"": 0}, "attn_implementation": "sdpa"}
     if a.qlora:
         from transformers import BitsAndBytesConfig
         kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
@@ -171,9 +175,10 @@ def main() -> None:
     model = AutoModelForCausalLM.from_pretrained(a.base, **kw)
     model.config.use_cache = False
     if a.qlora:
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True,
+                                                gradient_checkpointing_kwargs={"use_reentrant": False})
     else:
-        model.gradient_checkpointing_enable()
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         model.enable_input_require_grads()
     model = get_peft_model(model, LoraConfig(
         r=a.lora_r, lora_alpha=2 * a.lora_r, lora_dropout=0.05, task_type="CAUSAL_LM",
@@ -183,30 +188,43 @@ def main() -> None:
     from datasets import Dataset
     ds = Dataset.from_list(examples)
     args = TrainingArguments(
-        output_dir=a.out, num_train_epochs=a.epochs, learning_rate=a.lr, lr_scheduler_type="cosine",
+        output_dir=a.out, num_train_epochs=a.epochs, learning_rate=a.lr,
+        lr_scheduler_type="constant_with_warmup" if a.time_budget_hours else "cosine",
         warmup_ratio=0.03, per_device_train_batch_size=a.batch, gradient_accumulation_steps=a.grad_accum,
         logging_steps=10, save_steps=a.save_steps, save_total_limit=2, bf16=bf16, fp16=not bf16,
         disable_tqdm=True,
-        gradient_checkpointing=True, report_to="none", seed=a.seed, group_by_length=True,
+        gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
+        report_to="none", seed=a.seed, group_by_length=True,
         optim="paged_adamw_8bit" if a.qlora else "adamw_torch")
     import time
     from transformers import TrainerCallback
 
     class Progress(TrainerCallback):
-        """One flushed line per logging step: step/total, elapsed, ETA, loss (readable in Kaggle's log)."""
+        """One flushed line per logging step (step/total, elapsed, ETA, tokens/s, loss), and the time budget."""
         t0 = time.time()
 
         def on_log(self, args, state, control, logs=None, **kw):
             done, total = state.global_step, max(state.max_steps, 1)
             el = time.time() - self.t0
             eta = el / max(done, 1) * (total - done)
+            if a.time_budget_hours:
+                eta = min(eta, max(a.time_budget_hours * 3600 - el, 0))
+            tps = n_tok * done / total / max(el, 1)
             print(f"[train] step {done}/{total} | {el / 3600:.2f} h elapsed | ETA {eta / 3600:.2f} h | "
-                  f"loss {logs.get('loss', '-') if logs else '-'}", flush=True)
+                  f"{tps:,.0f} tokens/s | loss {logs.get('loss', '-') if logs else '-'}", flush=True)
+
+        def on_step_end(self, args, state, control, **kw):
+            if a.time_budget_hours and time.time() - self.t0 > a.time_budget_hours * 3600:
+                print(f"[train] time budget of {a.time_budget_hours} h reached at step {state.global_step}/"
+                      f"{state.max_steps}: stopping and saving", flush=True)
+                control.should_training_stop = True
+                control.should_save = True
+            return control
 
     print(f"[train] {len(ds)} examples, {n_tok:,} tokens, GPUs visible: {torch.cuda.device_count()}", flush=True)
-    Trainer(model=model, args=args, train_dataset=ds, callbacks=[Progress()],
-            data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100)).train(
-        resume_from_checkpoint=any(d.startswith("checkpoint-") for d in os.listdir(a.out)) or None)
+    trainer = Trainer(model=model, args=args, train_dataset=ds, callbacks=[Progress()],
+                      data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100))
+    trainer.train(resume_from_checkpoint=any(d.startswith("checkpoint-") for d in os.listdir(a.out)) or None)
     adapter = os.path.join(a.out, "adapter")
     model.save_pretrained(adapter)
     tok.save_pretrained(adapter)
@@ -220,6 +238,12 @@ def main() -> None:
     merged = PeftModel.from_pretrained(base, adapter).merge_and_unload()
     merged_dir = os.path.join(a.out, "merged")
     merged.save_pretrained(merged_dir, safe_serialization=True, max_shard_size="20GB")  # one file
+    with open(os.path.join(a.out, "data_stats.json")) as f:
+        st = json.load(f)
+    st["trained_steps"] = trainer.state.global_step
+    st["planned_steps"] = trainer.state.max_steps
+    with open(os.path.join(a.out, "data_stats.json"), "w") as f:
+        json.dump(st, f, indent=2)
     tok.save_pretrained(merged_dir)
     with open(os.path.join(merged_dir, "README.md"), "w") as f:
         f.write(model_card(a, stats, n_tok))
@@ -228,6 +252,13 @@ def main() -> None:
         from huggingface_hub import HfApi
         api = HfApi()
         api.create_repo(a.push, exist_ok=True, private=a.private)
+        existing = set(api.list_repo_files(a.push))
+        if a.tag_previous and "model.safetensors" in existing:
+            if a.tag_previous not in {t.name for t in api.list_repo_refs(a.push).tags}:
+                api.create_tag(a.push, tag=a.tag_previous, tag_message=f"before retraining ({a.tag_previous})")
+                print("tagged the previous version as", a.tag_previous)
+        if "README.md" in existing:   # keep the curated card; it is updated by hand with the new numbers
+            os.remove(os.path.join(merged_dir, "README.md"))
         api.upload_folder(folder_path=merged_dir, repo_id=a.push, commit_message="Merged LoRA fine-tune")
         api.create_repo(a.push + "-LoRA", exist_ok=True, private=a.private)
         api.upload_folder(folder_path=adapter, repo_id=a.push + "-LoRA", commit_message="LoRA adapter")

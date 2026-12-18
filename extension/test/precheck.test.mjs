@@ -37,7 +37,10 @@ test("builds the exact training prompt", () => {
       settings: { maxAmountUsdc: v.ctx.policy.maxAmountUsdc, knownPayees: v.ctx.policy.knownPayees }, now: v.ctx.now };
     const b = bundleFor(review);
     assert.deepEqual(JSON.parse(JSON.stringify(b.request, (k, x) => (typeof x === "bigint" ? Number(x) : x))).kind, v.bundle_request.kind);
-    assert.equal(userMessage(b), v.prompt, v.id);
+    assert.deepEqual(b.checks, { decision: pre.decision, flags: pre.flags });   // the model sees the JS checks
+    const { checks, ...plain } = b;
+    assert.equal(userMessage(plain), v.prompt, v.id);                            // format without checks
+    assert.equal(userMessage({ ...plain, checks: v.library }), v.prompt_checks, v.id);  // format with checks
   }
 });
 

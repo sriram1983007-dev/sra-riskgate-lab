@@ -54,65 +54,57 @@ def notebook(title: str, cells: list, accelerator: str = "nvidiaTeslaT4") -> dic
 STAGING = "sriram1983007/SRA-RiskGate-4B-v3-staging"
 
 NB_4B = SETUP + [
-    ("md", "v3 is trained into a **private staging repo**. Nothing changes for users of SRA-RiskGate-4B until "
-           "`scripts/promote_v3.py` checks the reports below and promotes it (tagging the current model `v2`)."),
-    ("md", "## 1. Baselines: v2 on its own tasks, and on the new explainer task"),
-    ("sh", "!python -m lab.eval_v2 --model sriram1983007/SRA-RiskGate-4B --payments 400 --disputes 200 "
-             "--out v2_on_v2_report.json\n"
-             "!python -m lab.generate --model sriram1983007/SRA-RiskGate-4B --cases data/explainer/cases/test.jsonl "
-             "--limit 200 --out base_explainer_preds.jsonl\n"
-             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions base_explainer_preds.jsonl "
-             "--out base_explainer_report.json"),
-    ("md", "## 2. Fine-tune v3: explainer + tool calling + v2 replay (QLoRA, about 4-8 hours on a T4)"),
-    ("sh", "!python train/train_sft.py --base sriram1983007/SRA-RiskGate-4B --qlora --max-len 4096 \\\n"
-             "    --data data/explainer/sft/train.jsonl:3000 --data data/toolcall/sft/train.jsonl:3000 \\\n"
-             f"    --replay-v2 1500 --out /kaggle/working/v3 --push {STAGING} --private"),
-    ("md", "## 3. Evaluate v3: new tasks, and no regression on v2's tasks"),
-    ("sh", "!python -m lab.eval_v2 --model /kaggle/working/v3/merged --payments 400 --disputes 200 "
-             "--out v3_on_v2_report.json\n"
-             "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/explainer/cases/test.jsonl "
-             "--limit 500 --out v3_explainer_preds.jsonl\n"
-             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions v3_explainer_preds.jsonl "
-             "--out v3_explainer_report.json\n"
-             "!python -m lab.generate --model /kaggle/working/v3/merged --cases data/toolcall/cases/test.jsonl "
-             "--toolcall --limit 200 --out v3_toolcall_report.json"),
+    ("md", "Session 1 of 2: **training only** (stops itself after 9 hours, so the 12-hour session always has time to "
+           "merge and upload). v3 goes to a **private staging repo**; nothing changes for users of "
+           "SRA-RiskGate-4B. Session 2 is `eval_4b_v3.ipynb`."),
+    ("md", "## Fine-tune v3: explainer + tool calling + v2 replay (QLoRA, at most 9 hours)"),
+    ("sh", "!python train/train_sft.py --base sriram1983007/SRA-RiskGate-4B --qlora --max-len 3072 \\\n"
+           "    --data data/explainer/sft/train.jsonl:2000 --data data/toolcall/sft/train.jsonl:2000 \\\n"
+           "    --replay-v2 1000 --batch 2 --grad-accum 8 --save-steps 50 --time-budget-hours 9 \\\n"
+           f"    --out /kaggle/working/v3 --push {STAGING} --private"),
+]
+
+NB_4B_EVAL = SETUP + [
+    ("md", "Session 2 of 2: evaluate v2 and the staged v3 on the same cases, upload the reports to the staging repo, "
+           "and print whether v3 passes the promotion gates. About 4-5 hours."),
+    ("sh", "!python -m lab.eval_v2 --model sriram1983007/SRA-RiskGate-4B --payments 300 --disputes 100 "
+           "--batch 16 --out v2_on_v2_report.json\n"
+           f"!python -m lab.eval_v2 --model {STAGING} --payments 300 --disputes 100 --batch 16 "
+           "--out v3_on_v2_report.json"),
+    ("sh", f"!python -m lab.generate --model {STAGING} --cases data/explainer/cases/test.jsonl --limit 300 "
+           "--batch 16 --out v3_explainer_preds.jsonl\n"
+           "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions v3_explainer_preds.jsonl "
+           "--out v3_explainer_report.json\n"
+           f"!python -m lab.generate --model {STAGING} --cases data/toolcall/cases/test.jsonl --toolcall --limit 100 "
+           "--out v3_toolcall_report.json"),
     ("code", "from huggingface_hub import HfApi\napi = HfApi()\n"
-             f"api.create_repo('{STAGING}', private=True, exist_ok=True)\n"
-             "for f in ['v2_on_v2_report.json', 'v3_on_v2_report.json', 'base_explainer_report.json',\n"
-             "          'v3_explainer_report.json', 'v3_toolcall_report.json', 'v3_explainer_preds.jsonl',\n"
-             "          '/kaggle/working/v3/data_stats.json']:\n"
-             "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
+             "for f in ['v2_on_v2_report.json', 'v3_on_v2_report.json', 'v3_explainer_report.json',\n"
+             "          'v3_toolcall_report.json', 'v3_explainer_preds.jsonl']:\n"
+             "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f,\n"
              f"                    repo_id='{STAGING}', commit_message='Evaluation results')\n"
              "!python scripts/promote_v3.py   # dry run: prints whether v3 passes the gates"),
 ]
 
 NB_TINY = SETUP + [
-    ("md", "## 1. Baseline: Qwen3-1.7B on the explainer (200 cases)"),
-    ("sh", "!python -m lab.generate --model Qwen/Qwen3-1.7B --cases data/explainer/cases/test.jsonl --limit 200 "
-             "--out base_tiny_preds.jsonl\n"
-             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions base_tiny_preds.jsonl "
-             "--out base_tiny_report.json"),
-    ("md", "## 2. Fine-tune the browser model: explainer + payment gating replay (LoRA, about 2-3 hours; progress lines show the ETA)"),
+    ("md", "**v2 of the browser model.** It is shown the rule checks' result (`<checks>`, as the extension does) "
+           "and explains it, instead of deciding blind; Hedera purchases now include the page owner. The current "
+           "weights are tagged `v1` before the upload, so v1 stays loadable with `revision=\"v1\"`; the model card "
+           "is kept and updated by hand with the new numbers."),
+    ("md", "## 1. Fine-tune (LoRA, stops itself after 3 hours)"),
     ("sh", "!python train/train_sft.py --base Qwen/Qwen3-1.7B --max-len 2048 --lora-r 32 --lr 2e-4 \\\n"
-             "    --data data/explainer/sft/train.jsonl:3000 --replay-v2 1000 --replay-kind payment --save-steps 100 \\\n"
-             "    --out /kaggle/working/tiny --push sriram1983007/SRA-RiskGate-1.7B"),
-    ("md", "## 3. Evaluate"),
+           "    --data data/explainer_checks/sft/train.jsonl:4000 --batch 2 --grad-accum 8 --save-steps 50 \\\n"
+           "    --time-budget-hours 3 --tag-previous v1 \\\n"
+           "    --out /kaggle/working/tiny --push sriram1983007/SRA-RiskGate-1.7B"),
+    ("md", "## 2. Evaluate on 300 held-out cases, in the browser format"),
     ("sh", "!python -m lab.generate --model /kaggle/working/tiny/merged --cases data/explainer/cases/test.jsonl "
-             "--limit 300 --out tiny_preds.jsonl\n"
-             "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions tiny_preds.jsonl "
-             "--out tiny_report.json"),
+           "--limit 300 --batch 16 --with-checks --out tiny_v2_preds.jsonl\n"
+           "!python -m lab.evaluate --cases data/explainer/cases/test.jsonl --predictions tiny_v2_preds.jsonl "
+           "--out tiny_v2_report.json"),
     ("code", "from huggingface_hub import HfApi\napi = HfApi()\n"
-             "api.create_repo('sriram1983007/SRA-RiskGate-1.7B', exist_ok=True)\n"
-             "for f in ['base_tiny_report.json', 'tiny_report.json', 'tiny_preds.jsonl',\n"
-             "          '/kaggle/working/tiny/data_stats.json']:\n"
-             "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/' + f.split('/')[-1],\n"
-             "                    repo_id='sriram1983007/SRA-RiskGate-1.7B', commit_message='Evaluation results')"),
-    ("md", "## 4. Export for the browser (ONNX, 4-bit weights), about 20 minutes"),
-    ("code", "%%capture\n!pip install -q optimum-onnx \"onnx>=1.17\" \"onnxruntime>=1.20\"\n"
-             "# optimum-onnx imports diffusers when present; Kaggle's diffusers breaks on the newer huggingface_hub\n"
-             "!pip uninstall -y -q diffusers"),
-    ("sh", "!python export/export_onnx.py --model /kaggle/working/tiny/merged --out /kaggle/working/onnx \\\n"
-             "    --push sriram1983007/SRA-RiskGate-1.7B-ONNX"),
+             "for f in ['tiny_v2_report.json', 'tiny_v2_preds.jsonl', '/kaggle/working/tiny/data_stats.json']:\n"
+             "    api.upload_file(path_or_fileobj=f, path_in_repo='eval/v2/' + f.split('/')[-1],\n"
+             "                    repo_id='sriram1983007/SRA-RiskGate-1.7B', commit_message='v2 evaluation results')"),
+    ("md", "Then run `export_1p7b_onnx.ipynb` again (CPU) so the browser build matches these weights."),
 ]
 
 
@@ -133,7 +125,9 @@ NB_EXPORT = [
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: signature explainer + tool calling", NB_4B),
+    for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: training (session 1 of 2)", NB_4B),
+                               ("eval_4b_v3.ipynb", "SRA-RiskGate-4B v3: evaluation and promotion check (session 2 of 2)",
+                                NB_4B_EVAL),
                                ("train_1p7b_browser.ipynb", "SRA-RiskGate-1.7B: the browser model", NB_TINY),
                                ("export_1p7b_onnx.ipynb", "SRA-RiskGate-1.7B: ONNX export for the browser (CPU)",
                                 NB_EXPORT)]:

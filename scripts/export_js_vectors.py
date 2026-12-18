@@ -42,6 +42,7 @@ def main():
             "decoded": c["decoded"],
             "bundle_request": c["request"],
             "prompt": user_message(plain),
+            "prompt_checks": user_message(plain, with_checks=True),
         })
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w") as f:

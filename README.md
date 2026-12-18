@@ -95,14 +95,22 @@ known payees in the extension's Options. The model, `sriram1983007/SRA-RiskGate-
 
 ## Training (Kaggle, free T4)
 
-| Notebook | Base | Data | Time (T4) | Output |
+| Notebook | Accelerator | What | Time | Output |
 |---|---|---|---|---|
-| `train_4b_v3.ipynb` | SRA-RiskGate-4B (v2) | 3,000 explainer + 3,000 tool traces + 1,500 v2 replay, QLoRA | about 4–8 h (≈11M tokens) | private `sriram1983007/SRA-RiskGate-4B-v3-staging`, then promoted (below) |
-| `train_1p7b_browser.ipynb` | Qwen3-1.7B | 3,000 explainer + 1,000 v2 payment replay, LoRA r=32, max 2,048 tokens | about 2–3 h (progress lines show the ETA), plus about 30 min export | `sriram1983007/SRA-RiskGate-1.7B` and `-ONNX` |
+| `train_1p7b_browser.ipynb` | GPU T4 | 1.7B browser model v2: 4,000 explainer cases **with the rule checks' result in the prompt** (the extension's format), LoRA r=32 | stops itself after 3 h, plus about 30 min evaluation | `sriram1983007/SRA-RiskGate-1.7B` (v1 kept as tag `v1`), reports in `eval/v2/` |
+| `export_1p7b_onnx.ipynb` | **None (CPU)** | ONNX export of the uploaded 1.7B for transformers.js | about 30–60 min, no GPU hours | `sriram1983007/SRA-RiskGate-1.7B-ONNX` |
+| `train_4b_v3.ipynb` | GPU T4 | 4B v3, session 1: 2,000 explainer + 2,000 tool-calling traces + 1,000 v2 replay, QLoRA | stops itself after 9 h | private `sriram1983007/SRA-RiskGate-4B-v3-staging` |
+| `eval_4b_v3.ipynb` | GPU T4 | 4B v3, session 2: v2 regression on both models, explainer, tool calling, promotion check | about 4–5 h | reports in the staging repo's `eval/` |
 
-Each notebook measures the base model first, trains, evaluates on held-out cases and uploads the reports to the
-model repo's `eval/`. Loss covers assistant turns only. `tests/test_training_format.py` checks the prompt/turn
-boundary against both chat templates. The times are estimates.
+**Speed on a free T4, measured:** the first 1.7B run trained at about 170 tokens per second (3.4M tokens in 5½ h),
+so every training run now has `--time-budget-hours`: training stops itself in time for the session to merge,
+evaluate and upload, and the progress lines show tokens per second. Batch 2 with 8 accumulation steps (was 1 × 16)
+and non-reentrant gradient checkpointing are meant to raise that; the first progress line shows whether they did.
+
+**First 1.7B results (v1, blind decisions):** explanations fully correct 0% → 97.7%, correct decisions 45% → 72%,
+unsafe requests approved 77% → 30% ([model card](https://huggingface.co/sriram1983007/SRA-RiskGate-1.7B)). It
+missed exactly the cases that need exact comparison (look-alikes, expiry, limits), which is why v2 is given the
+checks' result and explains it, as the extension runs it.
 
 ### Promoting 4B v3 into the main repo
 
@@ -128,7 +136,8 @@ replaces only the model files and adds v3's reports under `eval/v3/`. The model 
 ## Honest scope
 
 - Every dataset here is generated, and the generator shares an author with the library that labels it. The results show the model learned these patterns. They aren't independent accuracy; that's what the Arena is for.
-- Two steps haven't been run yet: training on a GPU and the ONNX export (the notebooks are written for them). The browser model's quality is unknown until the 1.7B notebook's evaluation runs.
+- The 1.7B v1 has been trained and evaluated (above). 4B v3 and the 1.7B v2 have not run yet, and the ONNX export has
+  not yet succeeded.
 - The extension is a developer build and hasn't been reviewed for the Chrome Web Store. It can block or warn, but it never signs anything itself.
 
 Apache-2.0.
