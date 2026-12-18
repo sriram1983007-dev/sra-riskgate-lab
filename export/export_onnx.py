@@ -15,6 +15,7 @@ older environments have it as optimum.exporters.onnx inside optimum<2).
 from __future__ import annotations
 
 import argparse
+import json
 import glob
 import os
 import shutil
@@ -58,19 +59,47 @@ def export_fp32(model: str, out_dir: str) -> str:
     return raw
 
 
-def quantize_q4(src_onnx: str, dst_onnx: str, block: int = 32) -> None:
+SINGLE_FILE_LIMIT = 1_900_000_000   # protobuf cannot serialise a model of 2 GB or more into one file
+
+
+def _model_bytes(model) -> int:
+    """Size of the graph's weights, summed tensor by tensor: model.ByteSize() itself raises past 2 GB."""
+    return sum(t.ByteSize() for t in model.graph.initializer)
+
+
+def quantize_q4(src_onnx: str, dst_onnx: str, block: int = 32) -> bool:
+    """4-bit weights. Returns True when the result had to be saved with an external <name>_data file."""
     import onnx
     from onnxruntime.quantization.matmul_nbits_quantizer import MatMulNBitsQuantizer
     m = onnx.load(src_onnx, load_external_data=True)
     q = MatMulNBitsQuantizer(m, block_size=block, is_symmetric=True, accuracy_level=4)
     q.process()
     model = q.model.model
-    if model.ByteSize() < 2_000_000_000:          # one file, which transformers.js loads with no extra option
+    size = _model_bytes(model)
+    print(f"{os.path.basename(dst_onnx)}: {size / 1e9:.2f} GB of weights")
+    if size < SINGLE_FILE_LIMIT:                  # one file, which transformers.js loads with no extra option
         onnx.save_model(model, dst_onnx)
-    else:                                         # protobuf's 2 GB limit: weights go to <name>_data
-        onnx.save_model(model, dst_onnx, save_as_external_data=True, all_tensors_to_one_file=True,
-                        location=os.path.basename(dst_onnx) + "_data")
-        print(f"{os.path.basename(dst_onnx)} uses external data: load it with use_external_data_format: true")
+        return False
+    onnx.save_model(model, dst_onnx, save_as_external_data=True, all_tensors_to_one_file=True,
+                    location=os.path.basename(dst_onnx) + "_data", size_threshold=0)
+    print(f"{os.path.basename(dst_onnx)} saved with {os.path.basename(dst_onnx)}_data (over 2 GB)")
+    return True
+
+
+def mark_external(out_dir: str, names: list) -> None:
+    """config.json -> transformers.js_config: which files come with a _data file, and the q4f16 KV-cache type."""
+    p = os.path.join(out_dir, "config.json")
+    with open(p) as f:
+        cfg = json.load(f)
+    js = cfg.setdefault("transformers.js_config", {})
+    js["kv_cache_dtype"] = {"q4f16": "float16", "fp16": "float16"}   # q4f16 keeps its KV cache in fp16
+    ext = js.get("use_external_data_format") if isinstance(js.get("use_external_data_format"), dict) else {}
+    for n in names:
+        ext[n] = True
+    if ext:
+        js["use_external_data_format"] = ext
+    with open(p, "w") as f:
+        json.dump(cfg, f, indent=2)
 
 
 def to_fp16(src_onnx: str, dst_onnx: str) -> None:
@@ -117,18 +146,30 @@ def main() -> None:
         if not os.path.basename(f).startswith("model"):
             shutil.copy(f, a.out)
     src = os.path.join(raw, "model.onnx")
-    quantize_q4(src, os.path.join(a.out, "onnx", "model_q4.onnx"))
+    external = []
+    if quantize_q4(src, os.path.join(a.out, "onnx", "model_q4.onnx")):
+        external.append("model_q4.onnx")
+    mark_external(a.out, external)
     smoke_test(a.out, "model_q4.onnx")
     if not a.skip_fp16:
         try:
             f16 = os.path.join(raw, "model_fp16.onnx")
             to_fp16(src, f16)
-            quantize_q4(f16, os.path.join(a.out, "onnx", "model_q4f16.onnx"))
+            if quantize_q4(f16, os.path.join(a.out, "onnx", "model_q4f16.onnx")):
+                external.append("model_q4f16.onnx")
+            mark_external(a.out, external)
             smoke_test(a.out, "model_q4f16.onnx")
         except Exception as e:  # noqa: BLE001 - q4 still works; say so
             print(f"q4f16 export failed ({type(e).__name__}: {e}); the extension will use model_q4.onnx")
             for p in glob.glob(os.path.join(a.out, "onnx", "model_q4f16*")):
                 os.remove(p)
+            if "model_q4f16.onnx" in external:
+                external.remove("model_q4f16.onnx")
+                with open(os.path.join(a.out, "config.json")) as f:
+                    cfg = json.load(f)
+                cfg.get("transformers.js_config", {}).get("use_external_data_format", {}).pop("model_q4f16.onnx", None)
+                with open(os.path.join(a.out, "config.json"), "w") as f:
+                    json.dump(cfg, f, indent=2)
     shutil.rmtree(raw)
     with open(os.path.join(a.out, "README.md"), "w") as f:
         f.write(CARD.format(repo=a.push or "this repo"))
