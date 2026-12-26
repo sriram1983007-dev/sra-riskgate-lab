@@ -123,6 +123,37 @@ NB_EXPORT = [
 ]
 
 
+NB_INDUSTRIAL = [
+    ("md", "**Before running:** Settings → Accelerator **GPU T4 x2**, Internet **on**, Add-ons → Secrets → "
+           "**HF_TOKEN** ticked. Then Save Version → Save & Run All (about 20-30 minutes for FailureSensorIQ)."),
+    ("md", "Zero-shot FailureSensorIQ (IBM Research, 2,667 single-answer questions) on the base model and on "
+           "SRA-RiskGate-4B, with the same prompt, decoding and scoring, to measure how much general domain "
+           "reasoning the payment fine-tune costs. Protocol: `lab/industrial_mcqa.py`."),
+    ("code", "%%capture\n!pip install -q \"transformers>=4.51,<5\" \"accelerate>=1.6\"\n!pip uninstall -y -q torchao"),
+    ("code", f"!rm -rf sra-riskgate-lab && git clone -q {REPO}\n%cd sra-riskgate-lab"),
+    ("code", "from kaggle_secrets import UserSecretsClient\nfrom huggingface_hub import login\n"
+             "login(UserSecretsClient().get_secret(\"HF_TOKEN\"))\n"
+             "import torch\nassert torch.cuda.is_available(), \"No GPU: Settings -> Accelerator -> GPU T4 x2\""),
+    ("md", "## 1. Smoke test (50 questions) so a problem shows in a minute, not after a full run"),
+    ("sh", "!python -m lab.industrial_mcqa --model sriram1983007/SRA-RiskGate-4B --bench failuresensoriq "
+           "--limit 50 --out smoke"),
+    ("md", "## 2. Full run: base model, then SRA-RiskGate-4B"),
+    ("sh", "!python -m lab.industrial_mcqa --model Qwen/Qwen3-4B-Instruct-2507 --bench failuresensoriq "
+           "--out base_failuresensoriq\n"
+           "!python -m lab.industrial_mcqa --model sriram1983007/SRA-RiskGate-4B --bench failuresensoriq "
+           "--out riskgate4b_failuresensoriq"),
+    ("md", "## 3. Upload reports and predictions to the model repo (`eval/industrial/`; the weights are untouched)"),
+    ("code", "import json\nfrom huggingface_hub import HfApi\napi = HfApi()\n"
+             "for name in ['base_failuresensoriq', 'riskgate4b_failuresensoriq']:\n"
+             "    r = json.load(open(name + '_report.json'))\n"
+             "    print(name, r['accuracy'], r['macro_accuracy'], 'unparsable', r['unparsable'])\n"
+             "    for ext in ('_report.json', '_preds.jsonl'):\n"
+             "        api.upload_file(path_or_fileobj=name + ext, path_in_repo='eval/industrial/' + name + ext,\n"
+             "                        repo_id='sriram1983007/SRA-RiskGate-4B',\n"
+             "                        commit_message='FailureSensorIQ evaluation (base vs SRA-RiskGate-4B)')"),
+]
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: training (session 1 of 2)", NB_4B),
@@ -130,7 +161,9 @@ if __name__ == "__main__":
                                 NB_4B_EVAL),
                                ("train_1p7b_browser.ipynb", "SRA-RiskGate-1.7B: the browser model", NB_TINY),
                                ("export_1p7b_onnx.ipynb", "SRA-RiskGate-1.7B: ONNX export for the browser (CPU)",
-                                NB_EXPORT)]:
+                                NB_EXPORT),
+                               ("eval_4b_industrial.ipynb", "SRA-RiskGate-4B on IBM's industrial benchmarks",
+                                NB_INDUSTRIAL)]:
         with open(os.path.join(OUT, name), "w") as f:
             json.dump(notebook(title, cells, "none" if name.startswith("export") else "nvidiaTeslaT4"), f, indent=1)
         print("wrote", name)
