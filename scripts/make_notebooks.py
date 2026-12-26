@@ -125,7 +125,7 @@ NB_EXPORT = [
 
 NB_INDUSTRIAL = [
     ("md", "**Before running:** Settings → Accelerator **GPU T4 x2**, Internet **on**, Add-ons → Secrets → "
-           "**HF_TOKEN** ticked. Then Save Version → Save & Run All (about 20-30 minutes for FailureSensorIQ)."),
+           "**HF_TOKEN** ticked. Then Save Version → Save & Run All (about 20-30 minutes for FailureSensorIQ). Results stay private in the Output tab until you choose to publish them."),
     ("md", "Zero-shot FailureSensorIQ (IBM Research, 2,667 single-answer questions) on the base model and on "
            "SRA-RiskGate-4B, with the same prompt, decoding and scoring, to measure how much general domain "
            "reasoning the payment fine-tune costs. Protocol: `lab/industrial_mcqa.py`."),
@@ -142,15 +142,14 @@ NB_INDUSTRIAL = [
            "--out base_failuresensoriq\n"
            "!python -m lab.industrial_mcqa --model sriram1983007/SRA-RiskGate-4B --bench failuresensoriq "
            "--out riskgate4b_failuresensoriq"),
-    ("md", "## 3. Upload reports and predictions to the model repo (`eval/industrial/`; the weights are untouched)"),
-    ("code", "import json\nfrom huggingface_hub import HfApi\napi = HfApi()\n"
+    ("md", "## 3. Results (kept private: saved in this notebook's Output tab, nothing is uploaded)"),
+    ("code", "import json, shutil\n"
              "for name in ['base_failuresensoriq', 'riskgate4b_failuresensoriq']:\n"
              "    r = json.load(open(name + '_report.json'))\n"
-             "    print(name, r['accuracy'], r['macro_accuracy'], 'unparsable', r['unparsable'])\n"
+             "    print(f\"{r['model']}: accuracy {r['accuracy']}%, macro {r['macro_accuracy']}%, \"\n"
+             "          f\"unparsable {r['unparsable']}/{r['questions']}, chance {r['chance_accuracy']}%\")\n"
              "    for ext in ('_report.json', '_preds.jsonl'):\n"
-             "        api.upload_file(path_or_fileobj=name + ext, path_in_repo='eval/industrial/' + name + ext,\n"
-             "                        repo_id='sriram1983007/SRA-RiskGate-4B',\n"
-             "                        commit_message='FailureSensorIQ evaluation (base vs SRA-RiskGate-4B)')"),
+             "        shutil.copy(name + ext, '/kaggle/working/' + name + ext)"),
 ]
 
 
