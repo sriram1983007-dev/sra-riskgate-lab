@@ -28,3 +28,24 @@ def test_score_macro_and_unparsable():
     assert m["accuracy"] == 33.33 and m["unparsable"] == 1
     assert m["per_group_accuracy"] == {"fan": 0.0, "pump": 50.0} and m["macro_accuracy"] == 25.0
     assert m["chance_accuracy"] == 20.0 and preds[2]["choice"] is None
+
+
+def test_diagnosticiq_local_file(tmp_path):
+    import hashlib
+    import json as js
+    from lab.industrial_mcqa import load_local
+    rows = [{"id": 1, "question": "\n## Conditions:\n- x\n\nWhat should NOT the operator look for?\n",
+             "options": ["a", "b", "c"], "option_ids": ["A", "B", "C"], "correct": [False, False, True],
+             "asset_type": "VAV", "question_type": "negative"},
+            {"id": 0, "question": "q0", "options": ["a", "b", "c", "d"], "option_ids": list("ABCD"),
+             "correct": [True, False, False, False], "asset_type": "AHU", "question_type": "positive"}]
+    p = tmp_path / "DiagnosticIQ" / "data.jsonl"
+    p.parent.mkdir()
+    p.write_text("".join(js.dumps(r) + "\n" for r in rows))
+    got, meta = load_local("diagnosticiq", str(p))
+    assert [r["id"] for r in got] == [0, 1]
+    assert meta["sha256"] == hashlib.sha256(p.read_bytes()).hexdigest() and meta["questions"] == 2
+    items = [to_item(r) for r in got]
+    assert items[1]["group"] == "VAV" and items[1]["answer"] == "C"
+    m, _ = score(items, ["A", "C"])
+    assert m["accuracy"] == 100.0 and m["chance_accuracy"] == round(100 * (1 / 4 + 1 / 3) / 2, 2)

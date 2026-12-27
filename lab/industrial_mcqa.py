@@ -1,4 +1,4 @@
-"""Zero-shot multiple-choice evaluation on IBM's industrial benchmarks (FailureSensorIQ; DiagnosticIQ to follow).
+"""Zero-shot multiple-choice evaluation on IBM's industrial benchmarks: FailureSensorIQ and DiagnosticIQ.
 
 Purpose: measure how much general domain reasoning SRA-RiskGate-4B's payment fine-tune costs, by running the base
 model (Qwen/Qwen3-4B-Instruct-2507) and SRA-RiskGate-4B with identical prompts, decoding and scoring. It is not a
@@ -6,7 +6,7 @@ claim that the payment model is meant for industrial use.
 
 Protocol (written into every report):
 - checkpoint: the exact model revision (commit sha) resolved at run time
-- dataset: the exact dataset revision (commit sha) and file
+- dataset: the exact dataset revision (commit sha) and file; for a local file (DiagnosticIQ), its SHA-256
 - prompt: one fixed zero-shot user message (below), the model's own chat template, no system prompt, no examples
 - decoding: greedy, at most 8 new tokens; both models are non-thinking instruct models, so there is one mode and no
   reasoning budget
@@ -18,10 +18,13 @@ Protocol (written into every report):
 
     python -m lab.industrial_mcqa --model Qwen/Qwen3-4B-Instruct-2507 --bench failuresensoriq --out base_fsiq
     python -m lab.industrial_mcqa --model sriram1983007/SRA-RiskGate-4B --bench failuresensoriq --out rg4b_fsiq
+    python -m lab.industrial_mcqa --model ... --bench diagnosticiq --data-path auto --out ...   # Kaggle input
 """
 from __future__ import annotations
 
 import argparse
+import glob
+import hashlib
 import json
 import re
 import time
@@ -35,6 +38,26 @@ BENCHES = {
     # repo, file, revision ("main" is resolved to a commit sha and recorded)
     "failuresensoriq": ("ibm-research/FailureSensorIQ", "failuresensoriq_standard/all.jsonl"),
 }
+
+
+# Benchmarks read from a local file, e.g. a Kaggle input. "auto" finds the file under /kaggle/input.
+LOCAL_BENCHES = {
+    "diagnosticiq": ("DiagnosticIQ (IBM Research; Kaggle dataset)", "/kaggle/input/**/DiagnosticIQ/data.jsonl"),
+}
+
+
+def load_local(bench: str, path: str) -> tuple[list[dict], dict]:
+    name, pattern = LOCAL_BENCHES[bench]
+    if path == "auto":
+        found = sorted(glob.glob(pattern, recursive=True))
+        if not found:
+            raise SystemExit(f"{bench}: no file matches {pattern}; attach the dataset as a notebook input")
+        path = found[0]
+    with open(path, "rb") as f:
+        raw = f.read()
+    rows = [json.loads(l) for l in raw.decode("utf-8").splitlines() if l.strip()]
+    rows.sort(key=lambda r: r["id"])                # the file is not in id order; a fixed order for --limit
+    return rows, {"name": name, "file": path, "sha256": hashlib.sha256(raw).hexdigest(), "questions": len(rows)}
 
 
 def load_rows(bench: str, revision: str = "main") -> tuple[list[dict], dict]:
@@ -52,7 +75,8 @@ def to_item(row: dict) -> dict:
     ids, opts, correct = row["option_ids"], row["options"], row["correct"]
     if sum(bool(c) for c in correct) != 1:
         raise ValueError(f"question {row.get('id')} does not have exactly one correct option")
-    return {"id": row["id"], "group": row.get("asset_name", "all"), "question": row["question"],
+    group = row.get("asset_name") or row.get("asset_type") or "all"
+    return {"id": row["id"], "group": group, "question": row["question"],
             "option_ids": list(ids), "options": list(opts), "answer": ids[[bool(c) for c in correct].index(True)]}
 
 
@@ -120,7 +144,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True)
     ap.add_argument("--model-revision", default="main")
-    ap.add_argument("--bench", choices=sorted(BENCHES), required=True)
+    ap.add_argument("--bench", choices=sorted(BENCHES) + sorted(LOCAL_BENCHES), required=True)
+    ap.add_argument("--data-path", default="auto", help="local benchmarks: the data.jsonl path, or auto")
     ap.add_argument("--dataset-revision", default="main")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--limit", type=int, help="first N questions only (smoke test)")
@@ -129,7 +154,8 @@ def main() -> None:
 
     import transformers
     from huggingface_hub import HfApi
-    rows, data = load_rows(a.bench, a.dataset_revision)
+    rows, data = (load_local(a.bench, a.data_path) if a.bench in LOCAL_BENCHES
+                  else load_rows(a.bench, a.dataset_revision))
     items = [to_item(r) for r in rows][: a.limit]
     model_sha = HfApi().model_info(a.model, revision=a.model_revision).sha
     replies = generate(a.model, [render(i) for i in items], a.batch, model_sha)

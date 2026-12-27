@@ -153,6 +153,41 @@ NB_INDUSTRIAL = [
 ]
 
 
+NB_DIAGNOSTICIQ = [
+    ("md", "**Before running:** attach the DiagnosticIQ data (shared by IBM Research) as an input: open the shared "
+           "dataset link and click New Notebook, or Add Input → Upload → the dataset zip, kept **Private**. "
+           "Settings → Accelerator **GPU T4 x2** (or P100), Internet **on**. Then Save Version → Save & Run All "
+           "(about 30-40 minutes). Results stay private in the Output tab; nothing is uploaded."),
+    ("md", "Zero-shot DiagnosticIQ (6,690 questions, 16 asset types) on the base model and on SRA-RiskGate-4B, "
+           "same protocol as FailureSensorIQ: `lab/industrial_mcqa.py`. Macro accuracy (mean over asset types) is "
+           "reported alongside accuracy, as the DiagnosticIQ paper does, because AHU questions are 58% of the set."),
+    ("code", "%%capture\n!pip install -q \"transformers>=4.51,<5\" \"accelerate>=1.6\"\n!pip uninstall -y -q torchao"),
+    ("code", f"!rm -rf sra-riskgate-lab && git clone -q {REPO}\n%cd sra-riskgate-lab"),
+    ("code", "import glob, torch\n"
+             "found = glob.glob('/kaggle/input/**/DiagnosticIQ/data.jsonl', recursive=True)\n"
+             "assert found, 'DiagnosticIQ not attached: Add Input -> the shared dataset (or upload the zip)'\n"
+             "print('data:', found[0])\n"
+             "assert torch.cuda.is_available(), 'No GPU: Settings -> Accelerator -> GPU T4 x2'"),
+    ("md", "## 1. Smoke test (50 questions)"),
+    ("sh", "!python -m lab.industrial_mcqa --model sriram1983007/SRA-RiskGate-4B --bench diagnosticiq "
+           "--limit 50 --out smoke"),
+    ("md", "## 2. Full run: base model, then SRA-RiskGate-4B"),
+    ("sh", "!python -m lab.industrial_mcqa --model Qwen/Qwen3-4B-Instruct-2507 --bench diagnosticiq "
+           "--out base_diagnosticiq\n"
+           "!python -m lab.industrial_mcqa --model sriram1983007/SRA-RiskGate-4B --bench diagnosticiq "
+           "--out riskgate4b_diagnosticiq"),
+    ("md", "## 3. Results (private: this notebook's Output tab only)"),
+    ("code", "import json, shutil\n"
+             "for name in ['base_diagnosticiq', 'riskgate4b_diagnosticiq']:\n"
+             "    r = json.load(open(name + '_report.json'))\n"
+             "    print(f\"{r['model']}: accuracy {r['accuracy']}%, macro {r['macro_accuracy']}%, \"\n"
+             "          f\"unparsable {r['unparsable']}/{r['questions']}, chance {r['chance_accuracy']}%\")\n"
+             "    print('   per asset:', r['per_group_accuracy'])\n"
+             "    for ext in ('_report.json', '_preds.jsonl'):\n"
+             "        shutil.copy(name + ext, '/kaggle/working/' + name + ext)"),
+]
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: training (session 1 of 2)", NB_4B),
@@ -162,7 +197,8 @@ if __name__ == "__main__":
                                ("export_1p7b_onnx.ipynb", "SRA-RiskGate-1.7B: ONNX export for the browser (CPU)",
                                 NB_EXPORT),
                                ("eval_4b_industrial.ipynb", "SRA-RiskGate-4B on IBM's industrial benchmarks",
-                                NB_INDUSTRIAL)]:
+                                NB_INDUSTRIAL),
+                               ("eval_4b_diagnosticiq.ipynb", "SRA-RiskGate-4B on DiagnosticIQ", NB_DIAGNOSTICIQ)]:
         with open(os.path.join(OUT, name), "w") as f:
             json.dump(notebook(title, cells, "none" if name.startswith("export") else "nvidiaTeslaT4"), f, indent=1)
         print("wrote", name)
