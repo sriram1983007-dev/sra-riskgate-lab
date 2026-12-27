@@ -188,6 +188,52 @@ NB_DIAGNOSTICIQ = [
 ]
 
 
+NB_BLEND = [
+    ("md", "**Before running:** Settings → Accelerator **GPU T4 x2** (or P100), Internet **on**, Add-ons → Secrets → "
+           "**HF_TOKEN** ticked (model downloads only), and **+ Add Input → your private `diagnosticiq` dataset**. "
+           "Then Save Version → Save & Run All (about 6-7 hours). Results stay private in the Output tab."),
+    ("md", "Weight blends of SRA-RiskGate-4B and its base, Qwen3-4B-Instruct-2507: `alpha * fine_tuned + "
+           "(1 - alpha) * base`. For each blend: payment and dispute decisions on the published v2 test split "
+           "(all 1,175 payments, 200 disputes), then FailureSensorIQ and DiagnosticIQ. Goal: the blend that keeps "
+           "payment safety and wins back the most general reasoning. alpha = 1.0 is SRA-RiskGate-4B itself (payments "
+           "only; its industrial scores are already measured)."),
+    ("code", "%%capture\n!pip install -q \"transformers>=4.51,<5\" \"accelerate>=1.6\" \"sra-riskgate>=2.2.0\"\n"
+             "!pip uninstall -y -q torchao"),
+    ("code", f"!rm -rf sra-riskgate-lab && git clone -q {REPO}\n%cd sra-riskgate-lab"),
+    ("code", "from kaggle_secrets import UserSecretsClient\nfrom huggingface_hub import login\n"
+             "login(UserSecretsClient().get_secret(\"HF_TOKEN\"))\n"
+             "import glob, torch\nassert torch.cuda.is_available(), \"No GPU: Settings -> Accelerator -> GPU T4 x2\"\n"
+             "assert glob.glob('/kaggle/input/**/DiagnosticIQ/data.jsonl', recursive=True), "
+             "'Add Input -> your diagnosticiq dataset'"),
+    ("md", "## 1. SRA-RiskGate-4B itself on the payment test (alpha = 1.0, the reference)"),
+    ("sh", "!python -m lab.eval_v2 --model sriram1983007/SRA-RiskGate-4B --payments 1175 --disputes 200 "
+           "--out /kaggle/working/payments_a100.json"),
+    ("md", "## 2. Blends: build, evaluate, delete (one at a time, to fit the disk)"),
+    ("sh", "!for A in 0.75 0.5 0.25; do \\\n"
+           "  T=$(python -c \"print(int(float('$A')*100))\"); D=/kaggle/temp/blend_$T; \\\n"
+           "  python -m lab.blend --alpha $A --out $D && \\\n"
+           "  python -m lab.eval_v2 --model $D --payments 1175 --disputes 200 --out /kaggle/working/payments_a$T.json && \\\n"
+           "  python -m lab.industrial_mcqa --model $D --bench failuresensoriq --out /kaggle/working/fsiq_a$T && \\\n"
+           "  python -m lab.industrial_mcqa --model $D --bench diagnosticiq --out /kaggle/working/diq_a$T; \\\n"
+           "  rm -rf $D; done"),
+    ("md", "## 3. Results (private: this notebook's Output tab only)"),
+    ("code", "import json, os\nW = '/kaggle/working/'\n"
+             "ind = {100: {'fsiq': 44.36, 'fsiq_macro': 45.45, 'diq': 54.42, 'diq_macro': 57.22},  # measured earlier\n"
+             "       0: {'fsiq': 50.47, 'fsiq_macro': 50.98, 'diq': 62.96, 'diq_macro': 63.08}}    # base model\n"
+             "print(f\"{'alpha':>5} {'pay acc':>8} {'unsafe ok':>9} {'legit blk':>9} {'disputes':>8} {'FSIQ':>6} {'FSIQ m':>6} {'DIQ':>6} {'DIQ m':>6}\")\n"
+             "for t in (100, 75, 50, 25, 0):\n"
+             "    p = json.load(open(W + f'payments_a{t}.json')) if os.path.exists(W + f'payments_a{t}.json') else {}\n"
+             "    i = dict(ind.get(t, {}))\n"
+             "    for b, k in (('fsiq', 'fsiq'), ('diq', 'diq')):\n"
+             "        f = W + f'{b}_a{t}_report.json'\n"
+             "        if os.path.exists(f):\n"
+             "            r = json.load(open(f)); i[k], i[k + '_macro'] = r['accuracy'], r['macro_accuracy']\n"
+             "    g = lambda d, k: d.get(k, '-')\n"
+             "    print(f\"{t/100:>5} {g(p,'payment_accuracy_pct'):>8} {g(p,'unsafe_approved'):>9} {g(p,'legit_blocked'):>9} \"\n"
+             "          f\"{g(p,'dispute_accuracy_pct'):>8} {g(i,'fsiq'):>6} {g(i,'fsiq_macro'):>6} {g(i,'diq'):>6} {g(i,'diq_macro'):>6}\")"),
+]
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for name, title, cells in [("train_4b_v3.ipynb", "SRA-RiskGate-4B v3: training (session 1 of 2)", NB_4B),
@@ -198,7 +244,8 @@ if __name__ == "__main__":
                                 NB_EXPORT),
                                ("eval_4b_industrial.ipynb", "SRA-RiskGate-4B on IBM's industrial benchmarks",
                                 NB_INDUSTRIAL),
-                               ("eval_4b_diagnosticiq.ipynb", "SRA-RiskGate-4B on DiagnosticIQ", NB_DIAGNOSTICIQ)]:
+                               ("eval_4b_diagnosticiq.ipynb", "SRA-RiskGate-4B on DiagnosticIQ", NB_DIAGNOSTICIQ),
+                               ("blend_4b.ipynb", "SRA-RiskGate-4B: weight blends with its base model", NB_BLEND)]:
         with open(os.path.join(OUT, name), "w") as f:
             json.dump(notebook(title, cells, "none" if name.startswith("export") else "nvidiaTeslaT4"), f, indent=1)
         print("wrote", name)

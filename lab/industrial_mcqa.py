@@ -157,8 +157,14 @@ def main() -> None:
     rows, data = (load_local(a.bench, a.data_path) if a.bench in LOCAL_BENCHES
                   else load_rows(a.bench, a.dataset_revision))
     items = [to_item(r) for r in rows][: a.limit]
-    model_sha = HfApi().model_info(a.model, revision=a.model_revision).sha
-    replies = generate(a.model, [render(i) for i in items], a.batch, model_sha)
+    import os as _os
+    if _os.path.isdir(a.model):          # a local model (for example a weight blend): record its own description
+        info = _os.path.join(a.model, "blend.json")
+        model_sha = json.load(open(info)) if _os.path.exists(info) else "local"
+        replies = generate(a.model, [render(i) for i in items], a.batch, None)
+    else:
+        model_sha = HfApi().model_info(a.model, revision=a.model_revision).sha
+        replies = generate(a.model, [render(i) for i in items], a.batch, model_sha)
     metrics, preds = score(items, replies)
     report = {"benchmark": a.bench, "model": a.model, "model_revision": model_sha, "dataset": data,
               "limit": a.limit, "prompt_template": PROMPT, "chat_template": "the model's own; no system prompt",
